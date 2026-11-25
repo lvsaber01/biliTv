@@ -12,7 +12,10 @@ import kotlin.math.ceil
 
 /** Real-time overlay for live comments; independent from the VOD timestamp scheduler. */
 class LiveDanmakuOverlay(context: Context) : View(context), Choreographer.FrameCallback {
-    private data class Entry(val text: String, val width: Float, val lane: Int, val startedAtMs: Long, val speedPxPerSecond: Float, val durationMs: Float)
+    private data class Entry(val text: String, val width: Float, val lane: Int, val startedAtMs: Long, val speedPxPerMs: Float, val durationMs: Long) {
+        fun xAt(right: Float, now: Long): Float =
+            right - (now - startedAtMs).coerceAtLeast(0L) * speedPxPerMs
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
@@ -30,7 +33,9 @@ class LiveDanmakuOverlay(context: Context) : View(context), Choreographer.FrameC
         }
     var overlayEnabled: Boolean = true
         set(value) {
+            if (field == value) return
             field = value
+            entries.clear()
             if (value) scheduleFrame() else invalidate()
         }
 
@@ -43,28 +48,32 @@ class LiveDanmakuOverlay(context: Context) : View(context), Choreographer.FrameC
     }
 
     fun setVideoBounds(rect: RectF?) {
-        if (rect == null) bounds.set(0f, 0f, width.toFloat(), height.toFloat()) else bounds.set(rect)
+        bounds.set(0f, 0f, width.toFloat(), height.toFloat())
+        if (rect != null && !bounds.intersect(rect)) bounds.setEmpty()
         invalidate()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (bounds.isEmpty) setVideoBounds(null)
+    }
+
     fun addMessage(text: String) {
-        if (!overlayEnabled || text.isBlank() || width <= 0 || height <= 0) return
+        if (!overlayEnabled || text.isBlank() || bounds.isEmpty) return
         val safe = text.trim().take(MAX_TEXT_LENGTH)
         paint.textSize = Ui.dp(context, 18) * displaySettings.textScale
         val textWidth = paint.measureText(safe)
         val lineHeight = paint.textSize * 1.45f
         val laneCount = ceil(bounds.height() * displaySettings.areaPercent / 100f / lineHeight).toInt().coerceAtLeast(1)
         val now = SystemClock.elapsedRealtime()
+        entries.removeAll { now - it.startedAtMs >= it.durationMs }
+        if (entries.size >= displaySettings.maxVisible) return
         val lane = (0 until laneCount).firstOrNull { candidate ->
             val last = entries.lastOrNull { it.lane == candidate } ?: return@firstOrNull true
-            val x = bounds.right - (now - last.startedAtMs).coerceAtLeast(0L) / 1000f * last.speedPxPerSecond
+            val x = last.xAt(bounds.right, now)
             x + last.width <= bounds.right - Ui.dp(context, 22)
         } ?: return
-        if (entries.size >= displaySettings.maxVisible) {
-            val oldest = entries.minByOrNull { it.startedAtMs } ?: return
-            entries.remove(oldest)
-        }
-        val duration = displaySettings.durationMs.toFloat() / displaySettings.speed
+        val duration = displaySettings.durationMs
         val speed = (bounds.width() + textWidth) / duration
         entries += Entry(safe, textWidth, lane, now, speed, duration)
         scheduleFrame()
@@ -75,10 +84,8 @@ class LiveDanmakuOverlay(context: Context) : View(context), Choreographer.FrameC
         if (!isAttachedToWindow || !overlayEnabled) return
         val now = SystemClock.elapsedRealtime()
         entries.removeAll { now - it.startedAtMs >= it.durationMs }
-        if (entries.isNotEmpty()) {
-            invalidate()
-            scheduleFrame()
-        }
+        invalidate()
+        if (entries.isNotEmpty()) scheduleFrame()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -91,8 +98,7 @@ class LiveDanmakuOverlay(context: Context) : View(context), Choreographer.FrameC
         paint.alpha = (255 * displaySettings.opacityPercent / 100).coerceIn(0, 255)
         val lineHeight = paint.textSize * 1.45f
         entries.forEach { entry ->
-            val elapsed = (now - entry.startedAtMs).coerceAtLeast(0L)
-            val x = bounds.right - elapsed / 1000f * entry.speedPxPerSecond
+            val x = entry.xAt(bounds.right, now)
             val baseline = bounds.top + (entry.lane + 1) * lineHeight
             canvas.drawText(entry.text, x, baseline, paint)
         }

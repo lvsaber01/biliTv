@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.lvsaber.bilitv.data.DanmakuSettings
 
 data class DanmakuItem(
@@ -47,6 +48,12 @@ class DanmakuOverlay(context: Context) : View(context) {
             field = safe
             rebuildLayout()
         }
+    var videoResizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuildLayout()
+        }
 
     var positionMs: Long = 0L
         set(value) {
@@ -83,7 +90,7 @@ class DanmakuOverlay(context: Context) : View(context) {
         // Derive the fit viewport from the stable overlay window. Media3's
         // SurfaceView can be re-laid out while a decoder/stream changes size;
         // following its transient bounds made the danmaku launch edge drift.
-        if (videoAspectRatio > 0) {
+        if (videoAspectRatio > 0 && videoResizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) {
             if (width.toFloat() / height > videoAspectRatio) {
                 val inset = (width - height * videoAspectRatio) / 2
                 viewport.inset(inset, 0f)
@@ -103,8 +110,15 @@ class DanmakuOverlay(context: Context) : View(context) {
         val gap = Ui.dp(context, 16)
         val duration = displaySettings.durationMs
         val output = ArrayList<Placed>()
+        var firstActive = 0
         var nextLane = 0
         items.forEach { item ->
+            while (firstActive < output.size && item.timeMs - output[firstActive].item.timeMs >= duration) {
+                firstActive++
+            }
+            // Apply density at entry. A comment skipped here must not appear
+            // partway across the screen when an older comment expires.
+            if (output.size - firstActive >= displaySettings.maxVisible) return@forEach
             val textWidth = paint.measureText(item.text)
             val lane = (0 until lanes).asSequence().map { (nextLane + it) % lanes }.firstOrNull { index ->
                 val old = previous[index]
@@ -137,7 +151,7 @@ class DanmakuOverlay(context: Context) : View(context) {
         }
         val frame = ArrayList<FrameItem>()
         var index = low
-        while (index < placed.size && placed[index].item.timeMs <= timeMs && frame.size < displaySettings.maxVisible) {
+        while (index < placed.size && placed[index].item.timeMs <= timeMs) {
             val entry = placed[index++]
             if (isSuppressedAtInitialEntry(entry.item.timeMs, timeMs)) continue
             val elapsed = timeMs - entry.item.timeMs
@@ -164,8 +178,7 @@ class DanmakuOverlay(context: Context) : View(context) {
             if (placed[middle].item.timeMs <= positionMs - duration) low = middle + 1 else high = middle
         }
         var index = low
-        var visible = 0
-        while (index < placed.size && placed[index].item.timeMs <= positionMs && visible < displaySettings.maxVisible) {
+        while (index < placed.size && placed[index].item.timeMs <= positionMs) {
             val entry = placed[index++]
             if (isSuppressedAtInitialEntry(entry.item.timeMs, positionMs)) continue
             val elapsed = positionMs - entry.item.timeMs
@@ -173,7 +186,6 @@ class DanmakuOverlay(context: Context) : View(context) {
             paint.color = entry.item.color
             paint.alpha = alpha
             canvas.drawText(entry.item.text, x, baseline + laneHeight * entry.lane, paint)
-            visible++
         }
         canvas.restoreToCount(save)
     }

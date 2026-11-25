@@ -532,9 +532,8 @@ class LivePlayerActivity : AppCompatActivity() {
         errorPanel.visibility = View.GONE
         status.visibility = View.VISIBLE
         status.text = when {
-            addressRenewal -> "正在续接直播流…"
-            automatic -> "线路异常，正在尝试 ${attempt.route.label} · ${attempt.profile.protocol.label}…"
-            else -> "正在连接 ${attempt.route.label} · ${attempt.profile.protocol.label}…"
+            addressRenewal || automatic -> "正在缓冲直播…"
+            else -> "正在连接直播流…"
         }
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(PLAYER_USER_AGENT)
@@ -650,7 +649,6 @@ class LivePlayerActivity : AppCompatActivity() {
             automaticRetriesUsed++
             currentAttemptIndex = nextIndex
             val next = attempts[nextIndex]
-            Toast.makeText(this, "${friendlyMessage(error)} · 自动尝试${next.route.label} ${next.profile.protocol.label}", Toast.LENGTH_SHORT).show()
             playAttempt(next, automatic = true)
             return
         }

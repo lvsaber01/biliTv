@@ -35,8 +35,8 @@ android {
         applicationId = "com.lvsaber.bilitv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 38
-        versionName = "0.12.20"
+        versionCode = 39
+        versionName = "0.12.21"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

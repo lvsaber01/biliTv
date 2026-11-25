@@ -55,6 +55,7 @@ data class PlaybackRouteSet(
      */
     fun urlsFor(initialUrl: String): List<String> {
         val mediaIsVideo = routes.any { it.videoUrl == initialUrl }
+        if (!mediaIsVideo && routes.none { it.audioUrl == initialUrl }) return emptyList()
         val selected = selectedRoute
         val ordered = buildList {
             selected?.let { add(it) }

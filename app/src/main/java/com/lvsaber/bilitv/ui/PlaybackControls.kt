@@ -443,6 +443,11 @@ class PlaybackControls(
             }.orEmpty()
             if (event.action == KeyEvent.ACTION_UP) return true
             if (event.action != KeyEvent.ACTION_DOWN) return true
+            if (vertical && focused !== optionsCloseButton && focused !in menuViews) {
+                (if (code == KeyEvent.KEYCODE_DPAD_UP) optionsCloseButton else menuViews.firstOrNull())
+                    ?.requestFocus()
+                return true
+            }
             when {
                 media -> if (event.repeatCount == 0) performToggle()
                 center && focused === optionsCloseButton -> closeOptionsPanel()
@@ -521,8 +526,11 @@ class PlaybackControls(
         .map(actions::getChildAt)
         .firstOrNull { it.visibility == View.VISIBLE && it.isEnabled && it.isFocusable }
 
-    private fun rememberedAvailableAction(): View? = rememberedAction?.takeIf {
-        it.visibility == View.VISIBLE && it.isEnabled && it.isFocusable
+    private fun rememberedAvailableAction(): View? {
+        val action = rememberedAction ?: return null
+        val target = if (isInside(action, actions)) action
+            else actions.findViewWithTag<View>("playback-more-toggle")
+        return target?.takeIf { it.visibility == View.VISIBLE && it.isEnabled && it.isFocusable }
     }
 
     fun beforeAction(button: View) { rememberedAction = button; commitSeek(); resetHideTimer() }
@@ -532,7 +540,12 @@ class PlaybackControls(
         showControls(false)
         (rememberedAvailableAction() ?: playButton).requestFocus()
     }
-    fun suspendControls() { commitSeek(); suspended = true; handler.removeCallbacks(hideTask) }
+    fun suspendControls() {
+        suspended = true
+        commitSeek()
+        closeOptionsPanel(restoreFocus = false)
+        handler.removeCallbacks(hideTask)
+    }
     fun resumeControls() { suspended = false; if (rememberedAction != null && controlsVisible) restoreAction() else resetHideTimer() }
     fun dispose() { animate().cancel(); handler.removeCallbacksAndMessages(null) }
     override fun onDetachedFromWindow() { dispose(); super.onDetachedFromWindow() }

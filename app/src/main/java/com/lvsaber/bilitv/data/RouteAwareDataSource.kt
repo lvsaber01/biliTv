@@ -20,6 +20,7 @@ class RouteAwareDataSource private constructor(
     private val routeState: AtomicReference<PlaybackRouteSet>,
     private val onRouteSwitched: (String, String, Int) -> Unit,
     private val promoteRoute: Boolean,
+    private val alternateAvailableFactory: DataSource.Factory?,
 ) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
     private var delegate: DataSource? = null
@@ -28,6 +29,7 @@ class RouteAwareDataSource private constructor(
     private var candidateIndex = 0
     private var currentPosition = 0L
     private var opened = false
+    private var candidateHasData = false
 
     override fun addTransferListener(transferListener: TransferListener) {
         listeners += transferListener
@@ -50,20 +52,22 @@ class RouteAwareDataSource private constructor(
         var lastError: IOException? = null
         while (candidateIndex < candidateUrls.size) {
             val candidate = candidateUrls[candidateIndex]
-            val source = delegateFactory.createDataSource()
+            val factory = if (candidateIndex < candidateUrls.lastIndex) {
+                alternateAvailableFactory ?: delegateFactory
+            } else delegateFactory
+            val source = factory.createDataSource()
             listeners.forEach(source::addTransferListener)
             try {
                 val spec = dataSpec.buildUpon().setUri(Uri.parse(candidate)).setPosition(currentPosition).build()
                 val length = source.open(spec)
                 delegate = source
                 opened = true
-                if (candidateIndex > 0) {
-                    notifyRouteSwitch(candidate)
-                }
+                candidateHasData = false
                 return length
             } catch (error: IOException) {
                 lastError = error
                 runCatching { source.close() }
+                if (Thread.currentThread().isInterrupted) throw error
                 candidateIndex++
             }
         }
@@ -73,22 +77,27 @@ class RouteAwareDataSource private constructor(
     @Throws(IOException::class)
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (!opened) return C.RESULT_END_OF_INPUT
-        return try {
-            val count = delegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
-            if (count > 0) currentPosition += count
-            count
-        } catch (error: IOException) {
-            if (candidateIndex + 1 >= candidateUrls.size) throw error
-            delegate?.let { runCatching { it.close() } }
-            delegate = null
-            candidateIndex++
-            val spec = originalSpec ?: throw error
-            val consumed = (currentPosition - spec.position).coerceAtLeast(0L)
-            val remaining = if (spec.length == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else (spec.length - consumed).coerceAtLeast(0L)
-            openCandidate(spec.buildUpon().setPosition(currentPosition).setLength(remaining).build())
-            val count = delegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
-            if (count > 0) currentPosition += count
-            count
+        while (true) {
+            try {
+                val count = delegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+                if (count > 0) {
+                    currentPosition += count
+                    if (!candidateHasData && candidateIndex > 0) notifyRouteSwitch(candidateUrls[candidateIndex])
+                    candidateHasData = true
+                }
+                return count
+            } catch (error: IOException) {
+                if (candidateIndex == candidateUrls.lastIndex || Thread.currentThread().isInterrupted) throw error
+                delegate?.let { runCatching { it.close() } }
+                delegate = null
+                opened = false
+                candidateIndex++
+                val spec = originalSpec ?: throw error
+                val consumed = (currentPosition - spec.position).coerceAtLeast(0L)
+                val remaining = if (spec.length == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else spec.length - consumed
+                if (remaining == 0L) return C.RESULT_END_OF_INPUT
+                openCandidate(spec.buildUpon().setLength(remaining).build())
+            }
         }
     }
 
@@ -107,7 +116,11 @@ class RouteAwareDataSource private constructor(
     private fun notifyRouteSwitch(candidate: String) {
         val original = candidateUrls.firstOrNull().orEmpty()
         val route = routeState.get().routeForUrl(candidate)
-        if (promoteRoute) route?.let { routeState.set(routeState.get().select(it.id)) }
+        if (promoteRoute && route != null) {
+            do {
+                val previous = routeState.get()
+            } while (!routeState.compareAndSet(previous, previous.select(route.id)))
+        }
         onRouteSwitched(original, candidate, candidateIndex)
     }
 
@@ -117,12 +130,14 @@ class RouteAwareDataSource private constructor(
         private val routeState: AtomicReference<PlaybackRouteSet>,
         private val onRouteSwitched: (String, String, Int) -> Unit,
         private val promoteRoute: Boolean = true,
+        private val alternateAvailableFactory: DataSource.Factory? = null,
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource = RouteAwareDataSource(
             delegateFactory,
             routeState,
             onRouteSwitched,
             promoteRoute,
+            alternateAvailableFactory,
         )
     }
 }

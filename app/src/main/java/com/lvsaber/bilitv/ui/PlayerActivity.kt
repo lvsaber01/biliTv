@@ -98,7 +98,7 @@ class PlayerActivity : AppCompatActivity() {
     private var sourceRefreshAttempted = false
     private val routeRecoveryAttempted = linkedSetOf<String>()
     private var routeSwitchCount = 0
-    private var lastRouteToastAt = 0L
+    private var playerGeneration = 0
     private var firstFrameStartedAt = 0L
     private var bufferingStartedAt = 0L
     private var bufferingCount = 0
@@ -461,6 +461,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun startPlayer(source: PlaySource) {
+        val generation = ++playerGeneration
         if (sourceReady) resumePosition = player?.currentPosition ?: resumePosition
         val keepPlaying = pendingPlaybackState ?: player?.playWhenReady ?: resumeOnForeground
         pendingPlaybackState = null
@@ -490,10 +491,10 @@ class PlayerActivity : AppCompatActivity() {
             switchCount = routeSwitchCount,
         ))
         firstFrameStartedAt = android.os.SystemClock.elapsedRealtime()
-        val delegateFactory = DefaultHttpDataSource.Factory()
+        fun httpFactory(connectMs: Int, readMs: Int) = DefaultHttpDataSource.Factory()
             .setUserAgent(CDN_USER_AGENT)
-            .setConnectTimeoutMs(3_000)
-            .setReadTimeoutMs(5_000)
+            .setConnectTimeoutMs(connectMs)
+            .setReadTimeoutMs(readMs)
             .setDefaultRequestProperties(
                 mapOf(
                     "Referer" to "https://www.bilibili.com/",
@@ -502,12 +503,12 @@ class PlayerActivity : AppCompatActivity() {
                 ),
             )
         val dataSourceFactory = RouteAwareDataSource.Factory(
-            delegateFactory,
+            httpFactory(3_000, 5_000),
             routeState,
             onRouteSwitched = { _, candidate, _ ->
                 val route = routeState.get().routeForUrl(candidate)
                 runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
+                    if (isDestroyed || isFinishing || generation != playerGeneration) return@runOnUiThread
                     routeSwitchCount++
                     route?.let {
                         routeRecoveryAttempted += it.id
@@ -515,14 +516,10 @@ class PlayerActivity : AppCompatActivity() {
                         PlaybackDiagnosticsStore.setRouteSet(currentSource?.routeSet ?: routeState.get())
                         PlaybackDiagnosticsStore.recordRoute(it.id, it.displayHost, routeSwitchCount)
                     }
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastRouteToastAt > 1_000L) {
-                        lastRouteToastAt = now
-                        Toast.makeText(this, "已切换至${route?.displayName ?: "备用线路"}", Toast.LENGTH_SHORT).show()
-                    }
                 }
             },
             promoteRoute = settings.routePolicy == AppSettings.RoutePolicy.AUTO,
+            alternateAvailableFactory = httpFactory(1_500, 2_500),
         )
         player?.release()
         sourceReady = false
@@ -605,7 +602,6 @@ class PlayerActivity : AppCompatActivity() {
                             if (tryNextRouteRecovery()) return
                             if (!sourceRefreshAttempted) {
                                 sourceRefreshAttempted = true
-                                Toast.makeText(this@PlayerActivity, "线路均不可用，正在刷新播放地址…", Toast.LENGTH_SHORT).show()
                                 loadSource(currentBvid, currentCid, automaticRefresh = true)
                                 return
                             }
@@ -819,6 +815,7 @@ class PlayerActivity : AppCompatActivity() {
             AppSettings.VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             AppSettings.VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         }
+        danmakuOverlay.videoResizeMode = playerView.resizeMode
     }
 
     private fun showLineInfo() {
@@ -877,6 +874,7 @@ class PlayerActivity : AppCompatActivity() {
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
 
     private fun tryNextRouteRecovery(): Boolean {
+        if (AppSettings.load(this).routePolicy == AppSettings.RoutePolicy.PRIMARY_ONLY) return false
         val source = currentSource ?: return false
         val routes = source.routeSet.routes
         if (routes.size < 2) return false
@@ -885,7 +883,6 @@ class PlayerActivity : AppCompatActivity() {
         val next = routes.firstOrNull { it.id != currentId && it.id !in routeRecoveryAttempted } ?: return false
         routeRecoveryAttempted += next.id
         currentSource = source.copy(routeSet = source.routeSet.select(next.id))
-        Toast.makeText(this, "当前线路异常，正在切换至${next.displayName}…", Toast.LENGTH_SHORT).show()
         startPlayer(currentSource!!)
         return true
     }

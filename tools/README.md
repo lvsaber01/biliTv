@@ -4,11 +4,11 @@ Choose the target profile explicitly for every test run. Each profile has a sepa
 
 | Profile | AVD | Android image | Display | ADB serial |
 | --- | --- | --- | --- | --- |
-| `tv` | `biliTv_TV_API31_ARM64` | Android TV API 31, ARM64 | 3840×2160 (4K) panel; 1920×1080 logical pixels at 160dpi (≈1920×1080dp) | `emulator-5580` |
+| `tv` | `biliTv_TV_API31_ARM64` | Android TV API 31, ARM64 | 3840×2160 (4K) panel; 1920×1080 logical pixels at 320dpi (≈960×540dp) | `emulator-5580` |
 | `tablet` | `biliTv_Tablet_API35_ARM64` | Google APIs API 35, ARM64 | Pixel Tablet, 2560×1600, landscape | `emulator-5584` |
 | `phone` | `biliTv_Phone_API35_ARM64` | Android API 35, ARM64 | Pixel 2, 1080×1920, portrait | `emulator-5570` |
 
-The TV profile overrides the SDK's 1080p base device to a 3840×2160 physical canvas. Android TV presents a 1920×1080 logical mode, so the lab fixes that logical mode at 160dpi to model the same 1920×1080dp layout canvas expected from a 4K/320dpi output. The tablet profile uses the already-installed Google APIs API 35 ARM64 image, so it does not require another system-image download or license acceptance on this workstation. AVD files, emulator data, screenshots and logs stay under `.toolcache/`, which is excluded from Git.
+The TV profile overrides the SDK's 1080p base device to a 3840×2160 physical canvas, then sets the app-facing mode to 1920×1080 at 320dpi. This yields approximately 960×540dp, matching the display metrics read from the user's SHIELD TV over authorized ADB. The HDMI/output resolution alone does not determine the app's dp canvas. The emulator remains Android TV API 31, while SHIELD reports Android 11/API 30; this is a display-geometry match, not a firmware or hardware emulation. The tablet profile uses the already-installed Google APIs API 35 ARM64 image, so it does not require another system-image download or license acceptance on this workstation. AVD files, emulator data, screenshots and logs stay under `.toolcache/`, which is excluded from Git.
 
 ## Common commands
 

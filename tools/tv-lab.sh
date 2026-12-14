@@ -16,7 +16,7 @@ TV_HEIGHT=2160
 TV_DENSITY=320
 TV_LOGICAL_WIDTH=1920
 TV_LOGICAL_HEIGHT=1080
-TV_LOGICAL_DENSITY=160
+TV_LOGICAL_DENSITY=320
 APP="com.lvsaber.bilitv.debug"
 ADB="$SDK_ROOT/platform-tools/adb"
 export ANDROID_HOME="$SDK_ROOT"
@@ -52,8 +52,8 @@ wait_ready() {
         sleep 1
     done
     require_device
-    # Android TV's 4K panel reports a 1080p logical mode. Model the 4K dp canvas
-    # explicitly: 1920x1080 logical pixels at 160dpi, scaled to a 3840x2160 panel.
+    # Match the authorized SHIELD reading: 3840x2160 physical, 1920x1080 logical,
+    # and 320dpi. The app therefore sees a 960x540dp canvas, like the real device.
     device shell wm size "${TV_LOGICAL_WIDTH}x${TV_LOGICAL_HEIGHT}" >/dev/null
     device shell wm density "$TV_LOGICAL_DENSITY" >/dev/null
 }
@@ -72,8 +72,8 @@ case "${1:-help}" in
             "$SDK_ROOT/cmdline-tools/latest/bin/avdmanager" create avd --name "$AVD_NAME" \
                 --package "$IMAGE" --device tv_1080p --path "$ANDROID_AVD_HOME/$AVD_NAME.avd"
         fi
-        # Use a 4K pixel canvas at a TV-like density. This yields 1920x1080dp,
-        # unlike the SDK's 1080p profile at 320dpi (960x540dp).
+        # Use a 4K pixel canvas at 320dpi. Runtime display overrides below match
+        # SHIELD: 1920x1080 logical pixels at 320dpi, or 960x540dp for the app.
         perl -pi -e "s/^hw.initialOrientation\\s*=.*/hw.initialOrientation = landscape/; s/^hw.keyboard\\s*=.*/hw.keyboard = yes/; s/^hw.screen\\s*=.*/hw.screen = no-touch/; s/^hw.lcd.width\\s*=.*/hw.lcd.width = ${TV_WIDTH}/; s/^hw.lcd.height\\s*=.*/hw.lcd.height = ${TV_HEIGHT}/; s/^hw.lcd.density\\s*=.*/hw.lcd.density = ${TV_DENSITY}/" \
             "$ANDROID_AVD_HOME/$AVD_NAME.avd/config.ini"
         "$SDK_ROOT/emulator/emulator" -accel-check

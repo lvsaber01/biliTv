@@ -2,6 +2,9 @@ package com.lvsaber.bilitv.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.inputmethod.InputMethodManager
+import androidx.core.widget.doAfterTextChanged
+import androidx.core.view.doOnNextLayout
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -45,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private val pages = mutableMapOf<String, BrowsePage>()
     private var settings = AppSettings()
     private var currentKey = "home"
+    private lateinit var navigation: View
+    private var navigationHeight = 0
     private var searchToken = 0
     private var searchHotToken = 0
     private var accountFocusTag: String? = null
@@ -89,6 +94,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (currentKey == "search") content.findViewWithTag<View>("video-search-input")?.requestFocus()
         run {
             val updated = AppSettings.load(this)
             if (updated != settings) {
@@ -192,6 +198,8 @@ class MainActivity : AppCompatActivity() {
             fixedButtonsInOrder.forEach { toolbar.addView(it) }
             root.addView(toolbar, FrameLayout.LayoutParams(-1, Ui.dp(this, 62)).apply { topMargin = Ui.dp(this@MainActivity, 14) })
         }
+        navigation = toolbar
+        navigationHeight = (content.layoutParams as FrameLayout.LayoutParams).topMargin
         buildTabs()
         return root
     }
@@ -235,6 +243,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTabs() {
+        navigation.visibility = if (currentKey == "search") View.GONE else View.VISIBLE
+        content.layoutParams = (content.layoutParams as FrameLayout.LayoutParams).apply {
+            topMargin = if (currentKey == "search") 0 else navigationHeight
+        }
         (navButtons + fixedButtons).forEach { (key, button) ->
             val selected = key == currentKey
             button.setTextColor(if (selected) android.graphics.Color.WHITE else Ui.muted)
@@ -308,21 +320,28 @@ class MainActivity : AppCompatActivity() {
         val historyStore = SearchHistoryStore(this)
         val hotButtons = mutableListOf<Button>()
         val historyButtons = mutableListOf<Button>()
-        val historyTermButtons = mutableListOf<Button>()
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(context, 8), Ui.dp(context, 12), Ui.dp(context, 8), 0)
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val input = Ui.searchInput(this, "关键词或 BV 号").apply { tag = "video-search-input" }
+        val keyboard = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.floatingPanel(context)
         }
-        page.addView(Ui.text(this, "搜索视频", 25f, Ui.text).apply {
-            setPadding(Ui.dp(context, 4), 0, 0, 0)
-        }, LinearLayout.LayoutParams(-1, Ui.dp(this, 46)).apply {
-            bottomMargin = Ui.dp(this@MainActivity, 10)
-        })
-        val input = Ui.searchInput(this, "输入关键词或 BV 号").apply { tag = "video-search-input" }
-        val submit = Ui.button(this, "搜索") {}.apply { tag = "video-search-submit" }
-        val row = Ui.searchBox(this, input, submit)
-        Ui.linkSearchFocus(input, submit)
-        page.addView(row, LinearLayout.LayoutParams(-1, if (Ui.isTelevision(this)) Ui.dp(this, 58) else Ui.dp(this, 64)))
+        fun action(label: String, click: () -> Unit) = Ui.button(this, label, click).apply {
+            minWidth = 0
+            setPadding(0, 0, 0, 0)
+            row.addView(this, LinearLayout.LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48)))
+        }
+        action("返回") { onBackPressedDispatcher.onBackPressed() }
+        row.addView(input, LinearLayout.LayoutParams(0, -1, 1f))
+        val clear = action("清除") { input.text.clear(); input.requestFocus() }
+        action("输入法") {
+            input.requestFocus()
+            keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+        val submit = action("搜索") {}.apply { tag = "video-search-submit" }
+        Ui.linkSearchFocus(input, clear)
+        page.addView(row, LinearLayout.LayoutParams(-1, Ui.dp(this, 48)))
 
         fun suggestionRow(): Pair<HorizontalScrollView, LinearLayout> {
             val chips = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -351,13 +370,18 @@ class MainActivity : AppCompatActivity() {
 
         val status = Ui.text(this, "选择热搜或历史词，也可以输入关键词搜索", 14f, Ui.muted)
         status.tag = "video-search-status"
-        val results = RecyclerView(this).apply {
-            id = View.generateViewId()
-            layoutManager = GridLayoutManager(this@MainActivity, settings.gridColumns)
-            itemAnimator = null
-            clipToPadding = false
-            setPadding(Ui.dp(context, 2), Ui.dp(context, 4), Ui.dp(context, 2), 0)
-            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+        val results = SearchGrid(this)
+        val suggestions = listOf(hotLabel, hotScroll, historyLabel, historyScroll, status)
+        fun showResults(show: Boolean) {
+            results.visibility = if (show) View.VISIBLE else View.GONE
+            suggestions.forEach { it.visibility = if (show) View.GONE else View.VISIBLE }
+        }
+        showResults(false)
+        input.setOnFocusChangeListener { _, focused -> if (focused) showResults(false) }
+        input.doAfterTextChanged {
+            searchToken++
+            showResults(false)
+            status.text = ""
         }
         fun updateFocusLinks() {
             SearchFocusPolicy.connect(
@@ -366,7 +390,7 @@ class MainActivity : AppCompatActivity() {
                 hotWords = hotButtons,
                 history = historyButtons,
                 results = results,
-                topSearchTab = fixedButtons["search"],
+
             )
         }
         fun addSuggestion(rowHost: LinearLayout, term: String, tag: String, onClick: () -> Unit): Button =
@@ -402,7 +426,6 @@ class MainActivity : AppCompatActivity() {
         }
         renderHistory = {
             historyButtons.clear()
-            historyTermButtons.clear()
             historyRow.removeAllViews()
             val terms = historyStore.read()
             if (terms.isEmpty()) {
@@ -411,7 +434,6 @@ class MainActivity : AppCompatActivity() {
                 terms.forEachIndexed { index, term ->
                     val button = addSuggestion(historyRow, term, "video-search-history-$index") { executeSearch(term) }
                     historyButtons += button
-                    historyTermButtons += button
                 }
                 historyButtons += addSuggestion(historyRow, "清空", "video-search-history-clear") {
                     historyStore.clear()
@@ -426,6 +448,7 @@ class MainActivity : AppCompatActivity() {
             if (keyword.isEmpty()) { Toast.makeText(this, "请输入搜索内容", Toast.LENGTH_SHORT).show(); return }
             input.setText(keyword)
             input.setSelection(keyword.length)
+            keyboard.hideSoftInputFromWindow(input.windowToken, 0)
             historyStore.record(keyword)
             renderHistory()
             if (keyword.startsWith("BV", true)) {
@@ -439,9 +462,17 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (token != searchToken || currentKey != "search" || isDestroyed) return@runOnUiThread
                     result.onSuccess { videos ->
-                        val returnFocusId = historyTermButtons.lastOrNull()?.id ?: hotButtons.lastOrNull()?.id ?: input.id
-                        results.adapter = SearchCards(videos, returnFocusId)
-                        status.text = if (videos.isEmpty()) "没有找到相关视频" else "搜索结果 ${videos.size} 条"
+                        if (videos.isEmpty()) {
+                            status.text = "没有找到相关视频"
+                        } else {
+                            status.text = ""
+                            results.adapter = SearchCards(videos, input.id)
+                            results.doOnNextLayout {
+                                if (token == searchToken && results.isShown)
+                                    results.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                            }
+                            showResults(true)
+                        }
                     }
                         .onFailure { status.text = "搜索失败，请重试" }
                 }
@@ -491,10 +522,21 @@ class MainActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): Holder = Holder(VideoCard(parent.context, grid = true).apply {
             id = View.generateViewId()
-            nextFocusUpId = focusReturnId
-            layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(6, 6, 6, 6) }
+            layoutParams = RecyclerView.LayoutParams(-1, (parent as SearchGrid).cardHeight).apply {
+                marginEnd = Ui.dp(context, 8)
+                bottomMargin = Ui.dp(context, 4)
+            }
         })
-        override fun onBindViewHolder(holder: Holder, position: Int) { (holder.itemView as VideoCard).bind(items[position]) }
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val card = holder.itemView as VideoCard
+            card.bind(items[position])
+        }
+
+        override fun onViewAttachedToWindow(holder: Holder) {
+            val card = holder.itemView
+            val grid = card.parent as SearchGrid
+            card.nextFocusUpId = SearchFocusPolicy.upTarget(holder.bindingAdapterPosition, grid.columns, focusReturnId)
+        }
     }
 
     companion object {

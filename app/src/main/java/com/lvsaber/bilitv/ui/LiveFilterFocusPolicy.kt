@@ -1,29 +1,20 @@
 package com.lvsaber.bilitv.ui
 
-internal sealed class LiveFilterFocusTarget {
-    data class Parent(val index: Int) : LiveFilterFocusTarget()
-    data class Child(val index: Int) : LiveFilterFocusTarget()
-    object Apply : LiveFilterFocusTarget()
-    object Stay : LiveFilterFocusTarget()
-}
+internal data class LiveFilterFocus(val column: Int, val row: Int)
 
-/** Prevents D-pad focus from escaping the modal live-area selector at list boundaries. */
 internal object LiveFilterFocusPolicy {
-    fun parent(index: Int, count: Int, direction: PgcFocusDirection): LiveFilterFocusTarget {
-        if (index !in 0 until count) return LiveFilterFocusTarget.Stay
-        return when (direction) {
-            PgcFocusDirection.UP -> if (index > 0) LiveFilterFocusTarget.Parent(index - 1) else LiveFilterFocusTarget.Apply
-            PgcFocusDirection.DOWN -> if (index + 1 < count) LiveFilterFocusTarget.Parent(index + 1) else LiveFilterFocusTarget.Stay
-            PgcFocusDirection.LEFT, PgcFocusDirection.RIGHT -> LiveFilterFocusTarget.Stay
+    // Transpose PgcIndexFilterPanel.wireFocusGraph for vertical groups. TODO share
+    // the group traversal when PGC supports returning to the selected item.
+    fun move(from: LiveFilterFocus, direction: PgcFocusDirection, sizes: List<Int>, selected: List<Int>): LiveFilterFocus {
+        val (column, row) = from
+        val target = when (direction) {
+            PgcFocusDirection.UP -> from.copy(row = row - 1)
+            PgcFocusDirection.DOWN -> from.copy(row = row + 1)
+            PgcFocusDirection.LEFT, PgcFocusDirection.RIGHT -> {
+                val next = column + if (direction == PgcFocusDirection.LEFT) -1 else 1
+                LiveFilterFocus(next, selected.getOrNull(next) ?: 0)
+            }
         }
-    }
-
-    fun child(index: Int, count: Int, parentIndex: Int, direction: PgcFocusDirection): LiveFilterFocusTarget {
-        if (index !in 0 until count) return LiveFilterFocusTarget.Stay
-        return when (direction) {
-            PgcFocusDirection.UP -> if (index > 0) LiveFilterFocusTarget.Child(index - 1) else LiveFilterFocusTarget.Parent(parentIndex)
-            PgcFocusDirection.DOWN -> if (index + 1 < count) LiveFilterFocusTarget.Child(index + 1) else LiveFilterFocusTarget.Stay
-            PgcFocusDirection.LEFT, PgcFocusDirection.RIGHT -> LiveFilterFocusTarget.Stay
-        }
+        return if (target.row in 0 until (sizes.getOrNull(target.column) ?: 0)) target else from
     }
 }

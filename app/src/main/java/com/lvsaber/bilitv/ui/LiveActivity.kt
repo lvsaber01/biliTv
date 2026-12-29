@@ -416,11 +416,8 @@ class LiveActivity : AppCompatActivity() {
             setPadding(Ui.dp(context, 16), Ui.dp(context, 12), Ui.dp(context, 16), Ui.dp(context, 12))
         }
         panel.addView(Ui.text(this, "选择直播分区", 18f, Ui.text), LinearLayout.LayoutParams(-1, Ui.dp(this, 34)))
-        var filterEntryFocus: View? = null
-        val actions = LinearLayout(this).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         val cancelButton = Ui.secondaryButton(this, "取消") { closeAreaFilterPanel() }.apply {
             tag = "live-filter-cancel"
-            layoutParams = LinearLayout.LayoutParams(-2, Ui.dp(this@LiveActivity, 48))
         }
         val applyButton = Ui.button(this, "应用") {
             selectedParentId = pendingParentId
@@ -432,27 +429,8 @@ class LiveActivity : AppCompatActivity() {
             loadCategoryRooms(reset = true)
         }.apply {
             tag = "live-filter-apply"
-            layoutParams = LinearLayout.LayoutParams(-2, Ui.dp(this@LiveActivity, 48)).apply { marginStart = Ui.dp(this@LiveActivity, 8) }
         }
-        listOf(cancelButton, applyButton).forEach { button ->
-            button.setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { cancelButton.requestFocus(); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { applyButton.requestFocus(); true }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> { filterEntryFocus?.requestFocus() == true }
-                    KeyEvent.KEYCODE_DPAD_UP -> true
-                    else -> false
-                }
-            }
-        }
-        actions.addView(cancelButton)
-        actions.addView(applyButton)
-        panel.addView(actions, LinearLayout.LayoutParams(-1, Ui.dp(this, 52)).apply {
-            topMargin = Ui.dp(this@LiveActivity, 4)
-            bottomMargin = Ui.dp(this@LiveActivity, 4)
-        })
-        val columns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        val columns = LinearLayout(this)
         val parentHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val childHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val parentScroll = ScrollView(this).apply { isFillViewport = false; addView(parentHost) }
@@ -471,147 +449,81 @@ class LiveActivity : AppCompatActivity() {
             topMargin = Ui.dp(this@LiveActivity, 5)
             bottomMargin = Ui.dp(this@LiveActivity, 8)
         })
-        var focusedParent: View? = null
-        var selectedChildButton: Button? = null
-        val parentButtons = mutableMapOf<Int, Button>()
-        val childButtons = mutableListOf<Pair<Int, Button>>()
-        fun selectChild(id: Int) {
-            pendingAreaId = id
-            childButtons.forEach { (candidate, button) -> Ui.setChipSelected(button, candidate == pendingAreaId) }
-            selectedChildButton = childButtons.firstOrNull { it.first == id }?.second
+        val groups = listOf(mutableListOf<Button>(), mutableListOf<Button>(), mutableListOf<Button>())
+        var selectedParent = parentEntries.indexOfFirst { it.first == pendingParentId }
+        var selectedChild = 0
+
+        fun move(from: LiveFilterFocus, direction: PgcFocusDirection) {
+            val target = LiveFilterFocusPolicy.move(
+                from, direction, groups.map { it.size }, listOf(selectedParent, selectedChild, 0),
+            )
+            groups[target.column][target.row].requestFocus()
         }
+
+        fun bind(button: Button, column: Int, host: LinearLayout) {
+            val position = LiveFilterFocus(column, groups[column].size)
+            groups[column].add(button)
+            host.addView(button, LinearLayout.LayoutParams(-1, Ui.dp(this, 48)).apply {
+                bottomMargin = Ui.dp(this@LiveActivity, 4)
+            })
+            button.setOnKeyListener { _, code, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val direction = when (code) {
+                    KeyEvent.KEYCODE_DPAD_UP -> PgcFocusDirection.UP
+                    KeyEvent.KEYCODE_DPAD_DOWN -> PgcFocusDirection.DOWN
+                    KeyEvent.KEYCODE_DPAD_LEFT -> PgcFocusDirection.LEFT
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> PgcFocusDirection.RIGHT
+                    else -> return@setOnKeyListener false
+                }
+                if (column == 0 && direction == PgcFocusDirection.RIGHT) button.performClick()
+                else move(position, direction)
+                true
+            }
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Ui.text(context, "操作", 12f, Ui.muted), LinearLayout.LayoutParams(-1, Ui.dp(context, 26)))
+        }
+        bind(applyButton, 2, actions)
+        bind(cancelButton, 2, actions)
+        columns.addView(actions, LinearLayout.LayoutParams(0, -1, 0.6f).apply {
+            marginStart = Ui.dp(this@LiveActivity, 8)
+        })
+
         fun renderChildren() {
             childHost.removeAllViews()
-            childButtons.clear()
-            selectedChildButton = null
-            val all = Ui.chip(this, "全部", pendingAreaId == 0) { selectChild(0) }
-            all.tag = "live-filter-child/0"
-            all.setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                val index = childButtons.indexOfFirst { it.second === all }
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { focusedParent?.requestFocus(); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        when (val target = LiveFilterFocusPolicy.child(
-                            index, childButtons.size,
-                            parentEntries.indexOfFirst { it.first == pendingParentId }.coerceAtLeast(0),
-                            PgcFocusDirection.UP,
-                        )) {
-                            is LiveFilterFocusTarget.Child -> childButtons.getOrNull(target.index)?.second?.requestFocus()
-                            is LiveFilterFocusTarget.Parent -> focusedParent?.requestFocus()
-                            else -> Unit
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        when (val target = LiveFilterFocusPolicy.child(
-                            index, childButtons.size,
-                            parentEntries.indexOfFirst { it.first == pendingParentId }.coerceAtLeast(0),
-                            PgcFocusDirection.DOWN,
-                        )) {
-                            is LiveFilterFocusTarget.Child -> childButtons.getOrNull(target.index)?.second?.requestFocus()
-                            else -> Unit
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-            childHost.addView(all, LinearLayout.LayoutParams(-1, Ui.dp(this, 48)).apply { bottomMargin = Ui.dp(this@LiveActivity, 4) })
-            childButtons += 0 to all
-            if (pendingAreaId == 0) selectedChildButton = all
-            areas.filter { pendingParentId == 0 || it.parentId == pendingParentId }
+            groups[1].clear()
+            childScroll.scrollTo(0, 0)
+            val entries = listOf(0 to "全部") + areas.filter { pendingParentId == 0 || it.parentId == pendingParentId }
                 .sortedWith(compareByDescending<LiveArea> { it.isHot }.thenBy { it.areaName })
-                .forEach { area ->
-                    val button = Ui.chip(this, area.areaName, area.areaId == pendingAreaId) { selectChild(area.areaId) }
-                    button.tag = "live-filter-child/${area.areaId}"
-                    button.setOnKeyListener { _, keyCode, event ->
-                        if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                        val index = childButtons.indexOfFirst { it.second === button }
-                        when (keyCode) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> { focusedParent?.requestFocus(); true }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                            KeyEvent.KEYCODE_DPAD_UP -> {
-                                when (val target = LiveFilterFocusPolicy.child(
-                                    index, childButtons.size,
-                                    parentEntries.indexOfFirst { it.first == pendingParentId }.coerceAtLeast(0),
-                                    PgcFocusDirection.UP,
-                                )) {
-                                    is LiveFilterFocusTarget.Child -> childButtons.getOrNull(target.index)?.second?.requestFocus()
-                                    is LiveFilterFocusTarget.Parent -> focusedParent?.requestFocus()
-                                    else -> Unit
-                                }
-                                true
-                            }
-                            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                when (val target = LiveFilterFocusPolicy.child(
-                                    index, childButtons.size,
-                                    parentEntries.indexOfFirst { it.first == pendingParentId }.coerceAtLeast(0),
-                                    PgcFocusDirection.DOWN,
-                                )) {
-                                    is LiveFilterFocusTarget.Child -> childButtons.getOrNull(target.index)?.second?.requestFocus()
-                                    else -> Unit
-                                }
-                                true
-                            }
-                            else -> false
-                        }
-                    }
-                    childHost.addView(button, LinearLayout.LayoutParams(-1, Ui.dp(this, 48)).apply { bottomMargin = Ui.dp(this@LiveActivity, 4) })
-                    childButtons += area.areaId to button
-                    if (area.areaId == pendingAreaId) selectedChildButton = button
+                .map { it.areaId to it.areaName }
+            selectedChild = entries.indexOfFirst { it.first == pendingAreaId }.coerceAtLeast(0)
+            entries.forEachIndexed { index, (id, name) ->
+                val button = Ui.chip(this, name, index == selectedChild) {
+                    pendingAreaId = id
+                    selectedChild = index
+                    groups[1].forEachIndexed { i, chip -> Ui.setChipSelected(chip, i == index) }
+                    move(LiveFilterFocus(1, index), PgcFocusDirection.RIGHT)
                 }
-        }
-        fun focusParent(id: Int, button: Button, resetChild: Boolean = false) {
-            focusedParent = button
-            filterEntryFocus = button
-            if (resetChild || pendingParentId != id) {
-                pendingParentId = id
-                pendingAreaId = 0
-                parentButtons.forEach { (candidate, chip) -> Ui.setChipSelected(chip, candidate == id) }
-                renderChildren()
+                button.tag = "live-filter-child/$id"
+                bind(button, 1, childHost)
             }
         }
-        parentEntries.forEach { entry ->
-            val id = entry.first
-            lateinit var button: Button
-            button = Ui.chip(this, entry.second, id == pendingParentId) {
-                focusParent(id, button, resetChild = true)
+
+        parentEntries.forEachIndexed { index, (id, name) ->
+            val button = Ui.chip(this, name, index == selectedParent) {
+                if (pendingParentId != id) {
+                    pendingParentId = id
+                    pendingAreaId = 0
+                    selectedParent = index
+                    groups[0].forEachIndexed { i, chip -> Ui.setChipSelected(chip, i == index) }
+                    renderChildren()
+                }
+                move(LiveFilterFocus(0, index), PgcFocusDirection.RIGHT)
             }
             button.tag = "live-filter-parent/$id"
-            button.setOnFocusChangeListener { view, hasFocus ->
-                Ui.applyFocusHighlight(view, hasFocus)
-                if (hasFocus) focusParent(id, button)
-            }
-            button.setOnKeyListener { _, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                val parents = parentButtons.values.toList()
-                val index = parents.indexOf(button)
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { (selectedChildButton ?: childButtons.firstOrNull()?.second)?.requestFocus(); true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { cancelButton.requestFocus(); true }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        when (val target = LiveFilterFocusPolicy.parent(index, parents.size, PgcFocusDirection.UP)) {
-                            is LiveFilterFocusTarget.Parent -> parents.getOrNull(target.index)?.requestFocus()
-                            LiveFilterFocusTarget.Apply -> applyButton.requestFocus()
-                            else -> Unit
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        when (val target = LiveFilterFocusPolicy.parent(index, parents.size, PgcFocusDirection.DOWN)) {
-                            is LiveFilterFocusTarget.Parent -> parents.getOrNull(target.index)?.requestFocus()
-                            else -> Unit
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-            parentHost.addView(button, LinearLayout.LayoutParams(-1, Ui.dp(this, 48)).apply { bottomMargin = Ui.dp(this@LiveActivity, 4) })
-            parentButtons[id] = button
-            if (id == pendingParentId) focusedParent = button
+            bind(button, 0, parentHost)
         }
         renderChildren()
         val availableWidth = content.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
@@ -621,10 +533,9 @@ class LiveActivity : AppCompatActivity() {
         overlay.addView(panel, FrameLayout.LayoutParams(width.coerceAtLeast(Ui.dp(this, 300)), height.coerceAtLeast(Ui.dp(this, 280)), Gravity.CENTER))
         content.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         filterOverlay = overlay
-        val initialFocus = selectedChildButton ?: focusedParent ?: parentButtons.values.firstOrNull()
-        filterEntryFocus = initialFocus
+        val initialFocus = groups[0][selectedParent]
         filterInitialFocus = initialFocus
-        initialFocus?.post { initialFocus.requestFocus() }
+        initialFocus.post { initialFocus.requestFocus() }
     }
 
     private fun closeAreaFilterPanel(restoreFocus: Boolean = true) {

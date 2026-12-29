@@ -47,6 +47,11 @@ object PgcHomeFeedPolicy {
             .map { it.season }
             .toList()
 
+    fun interleave(rows: List<List<PgcSeason>>): List<PgcSeason> =
+        (0 until (rows.maxOfOrNull { it.size } ?: 0))
+            .flatMap { index -> rows.mapNotNull { it.getOrNull(index) } }
+            .distinctBy { it.seasonId }
+
     fun continueWatching(progress: List<PgcProgress>, limit: Int = 12): List<PgcProgress> =
         progress.asSequence()
             .filter { it.canResume }

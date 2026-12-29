@@ -6,6 +6,9 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** Explicit D-pad links for the search field, suggestion rows and in-page results grid. */
 internal object SearchFocusPolicy {
+    fun upTarget(position: Int, columns: Int, inputId: Int) =
+        if (position in 0 until columns) inputId else View.NO_ID
+
     fun connect(
         input: EditText,
         submit: View,
@@ -45,7 +48,7 @@ internal object SearchFocusPolicy {
                 ?: input.id
             view.nextFocusDownId = results.id
         }
-        results.nextFocusUpId = lastHistoryTerm?.id ?: hotWords.lastOrNull()?.id ?: input.id
+        results.nextFocusUpId = input.id
     }
 
     private fun linkHorizontalRow(views: List<View>, index: Int) {

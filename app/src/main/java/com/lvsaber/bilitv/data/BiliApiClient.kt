@@ -43,6 +43,13 @@ class BiliApiClient(context: Context) {
     fun getBrowseBatch(rail: BrowseRail, page: Int, refreshRanking: Boolean = false): BrowseFetchResult {
         require(page > 0) { "页码必须大于 0" }
         return when (rail.source) {
+            BrowseSource.ALL_SITE_RECOMMEND -> {
+                val root = requestRoot("/x/web-interface/index/top/rcmd", mapOf(
+                    "ps" to RailBuffer.BATCH_SIZE.toString(), "fresh_type" to "3", "version" to "1",
+                ))
+                val videos = parseSiteRecommendations(root)
+                BrowseFetchResult(videos, videos.isEmpty())
+            }
             BrowseSource.POPULAR -> {
                 val videos = getPopularVideos(page, RailBuffer.BATCH_SIZE)
                 BrowseFetchResult(videos, videos.size < RailBuffer.BATCH_SIZE)
@@ -1456,34 +1463,6 @@ class BiliApiClient(context: Context) {
         .replace("+", "%20")
         .replace("%7E", "~")
 
-    private fun JSONArray.toVideoSummaries(): List<VideoSummary> = buildList {
-        for (index in 0 until length()) {
-            val item = optJSONObject(index) ?: continue
-            val bvid = item.optString("bvid")
-            if (bvid.isBlank()) continue
-            val owner = item.optJSONObject("owner")
-            val stat = item.optJSONObject("stat")
-            add(
-                VideoSummary(
-                    bvid = bvid,
-                    aid = item.optLong("aid"),
-                    cid = item.optLong("cid"),
-                    title = cleanHtml(item.optString("title")),
-                    coverUrl = item.optString("pic").ifBlank { item.optString("cover") }.toHttps(),
-                    author = owner?.optString("name") ?: item.optJSONObject("author")?.optString("name")
-                        ?: item.optString("author").ifBlank { item.optString("uname") },
-                    duration = if (item.opt("duration") is Number) formatDuration(item.optInt("duration")) else item.optString("duration"),
-                    description = cleanHtml(item.optString("description").ifBlank { item.optString("desc") }),
-                    views = stat?.optLong("view") ?: item.optLong("play"),
-                    likes = stat?.optLong("like") ?: item.optLong("favorites"),
-                    danmaku = stat?.optLong("danmaku") ?: item.optLong("video_review"),
-                    authorMid = owner?.optLong("mid") ?: item.optLong("mid"),
-                    publishTimeSeconds = item.optLong("pubdate").takeIf { it > 0L },
-                ),
-            )
-        }
-    }
-
     private fun JSONArray.toHistorySummaries(): List<VideoSummary> = buildList {
         for (index in 0 until length()) {
             val item = optJSONObject(index) ?: continue
@@ -1509,28 +1488,70 @@ class BiliApiClient(context: Context) {
         }
     }
 
-    private fun cleanHtml(value: String): String = value
-        .replace(Regex("<[^>]*>"), "")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&#39;", "'")
-        .replace("&quot;", "\"")
-
-    private fun String.toHttps(): String = when {
-        startsWith("//") -> "https:$this"
-        startsWith("http://") -> replaceFirst("http://", "https://")
-        else -> this
-    }
-
-    private fun formatDuration(seconds: Int): String {
-        val safe = max(seconds, 0)
-        return String.format(Locale.US, "%02d:%02d", safe / 60, safe % 60)
-    }
-
     private data class HttpResponse(val httpCode: Int, val body: String, val cookies: List<String>)
 
     companion object {
+        internal fun parseSiteRecommendations(root: JSONObject): List<VideoSummary> {
+            if (root.optInt("code", -1) != 0) return emptyList()
+            val items = root.optJSONObject("data")?.optJSONArray("item") ?: return emptyList()
+            val videos = JSONArray()
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                if (item.optString("goto", "av") != "av" || item.isNull("bvid")) continue
+                if (!item.has("aid")) item.put("aid", item.optLong("id"))
+                videos.put(item)
+            }
+            return videos.toVideoSummaries()
+        }
+
+        private fun JSONArray.toVideoSummaries(): List<VideoSummary> = buildList {
+            for (index in 0 until length()) {
+                val item = optJSONObject(index) ?: continue
+                val bvid = item.optString("bvid")
+                if (bvid.isBlank()) continue
+                val owner = item.optJSONObject("owner")
+                val stat = item.optJSONObject("stat")
+                add(
+                    VideoSummary(
+                        bvid = bvid,
+                        aid = item.optLong("aid"),
+                        cid = item.optLong("cid"),
+                        title = cleanHtml(item.optString("title")),
+                        coverUrl = item.optString("pic").ifBlank { item.optString("cover") }.toHttps(),
+                        author = owner?.optString("name") ?: item.optJSONObject("author")?.optString("name")
+                            ?: item.optString("author").ifBlank { item.optString("uname") },
+                        duration = if (item.opt("duration") is Number) formatDuration(item.optInt("duration")) else item.optString("duration"),
+                        description = cleanHtml(item.optString("description").ifBlank { item.optString("desc") }),
+                        views = stat?.optLong("view") ?: item.optLong("play"),
+                        likes = stat?.optLong("like") ?: item.optLong("favorites"),
+                        danmaku = stat?.optLong("danmaku") ?: item.optLong("video_review"),
+                        authorMid = owner?.optLong("mid") ?: item.optLong("mid"),
+                        publishTimeSeconds = item.optLong("pubdate").takeIf { it > 0L },
+                    ),
+                )
+            }
+        }
+
+        private fun cleanHtml(value: String): String = value
+            .replace(Regex("<[^>]*>"), "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&#39;", "'")
+            .replace("&quot;", "\"")
+
+        private fun String.toHttps(): String = when {
+            startsWith("//") -> "https:$this"
+            startsWith("http://") -> replaceFirst("http://", "https://")
+            else -> this
+        }
+
+        private fun formatDuration(seconds: Int): String {
+            val safe = max(seconds, 0)
+            return String.format(Locale.US, "%02d:%02d", safe / 60, safe % 60)
+        }
+
+
         private const val BASE_URL = "https://api.bilibili.com"
         private const val LIVE_BASE_URL = "https://api.live.bilibili.com"
         private const val PASSPORT_BASE_URL = "https://passport.bilibili.com"

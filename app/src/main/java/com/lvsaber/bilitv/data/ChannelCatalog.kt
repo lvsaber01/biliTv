@@ -2,6 +2,7 @@ package com.lvsaber.bilitv.data
 
 /** The endpoint is selected by type; IDs for feed, ranking and legacy search never mix. */
 enum class BrowseSource {
+    ALL_SITE_RECOMMEND,
     POPULAR,
     ALL_RANKING,
     REGION_RECOMMEND,

@@ -15,12 +15,14 @@ data class HomeRailDefinition(
 }
 
 object HomeRailCatalog {
+    const val SITE_KEY = "site_recommend"
     const val FEATURED_KEY = "featured"
     const val ALL_RANKING_KEY = "all_ranking"
 
     val legacyDefaultKeys = listOf(FEATURED_KEY, *ChannelCatalog.legacyHomeKeys.toTypedArray())
 
     val rails: List<HomeRailDefinition> = buildList {
+        add(HomeRailDefinition(SITE_KEY, "全站推荐", BrowseSource.ALL_SITE_RECOMMEND))
         add(HomeRailDefinition(FEATURED_KEY, "热门精选", BrowseSource.POPULAR))
         add(HomeRailDefinition(ALL_RANKING_KEY, "全站排行榜", BrowseSource.ALL_RANKING, rankingRid = 0))
         ChannelCatalog.legacyHomeKeys.forEach { key -> add(channelRail(key)) }
@@ -29,14 +31,18 @@ object HomeRailCatalog {
 
     val defaultKeys: List<String> = rails.map { it.key }
     val defaultHiddenKeys: Set<String> = defaultKeys.filterNot {
-        it == FEATURED_KEY || it == ALL_RANKING_KEY || it in ChannelCatalog.legacyHomeKeys
+        it == SITE_KEY || it == FEATURED_KEY || it == ALL_RANKING_KEY || it in ChannelCatalog.legacyHomeKeys
     }.toSet()
 
     fun find(key: String): HomeRailDefinition? = rails.firstOrNull { it.key == key }
 
-    fun normalizeOrder(order: List<String>): List<String> =
-        order.filter { key -> rails.any { it.key == key } }.distinct() +
-            defaultKeys.filterNot { key -> order.contains(key) }
+    fun normalizeOrder(order: List<String>): List<String> {
+        val known = order.filter { it in defaultKeys }.distinct()
+        val previous = defaultKeys.drop(1)
+        // Old defaults may contain only the legacy channels. Append to custom orders.
+        if (known == previous.take(known.size)) return defaultKeys
+        return known + defaultKeys.filterNot { it in known }
+    }
 
     private fun channelRail(key: String): HomeRailDefinition {
         val channel = requireNotNull(ChannelCatalog.find(key))

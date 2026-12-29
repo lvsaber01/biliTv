@@ -202,6 +202,7 @@ class BrowsePage(
     private val leaveToNavigation: () -> Unit,
 ) : LinearLayout(context) {
     private inner class Rail(val definition: BrowseRail) {
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         var buffer = RailBuffer()
         val items = mutableListOf<VideoSummary>()
         val status = Ui.text(context, "等待加载", 12f, Ui.muted)
@@ -316,7 +317,7 @@ class BrowsePage(
     private fun addRail(definition: BrowseRail) {
         val rail = Rail(definition)
         rails += rail
-        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val header = rail.header
         val titleColumn = LinearLayout(context).apply { orientation = VERTICAL }
         titleColumn.addView(Ui.text(context, definition.title, 15f).apply { setPadding(0, 0, 0, 0) })
         if (definition.source == BrowseSource.ALL_RANKING || definition.source == BrowseSource.REGION_RANKING) {
@@ -464,6 +465,27 @@ class BrowsePage(
                         fetch(rail, demand = true, reset = true)
                         return@post
                     }
+                    if (rail.definition.source == BrowseSource.ALL_SITE_RECOMMEND &&
+                        result.videos.isEmpty() && result.error == null && (reset || rail.items.isEmpty())) {
+                        val index = rails.indexOf(rail)
+                        val transfer = focusRail === rail || rail.list.hasFocus()
+                        if (lastFocusedRail === rail) lastFocusedRail = null
+                        body.removeView(rail.header)
+                        body.removeView(rail.list)
+                        rails.remove(rail)
+                        if (transfer && active) {
+                            val next = rails.getOrNull(index) ?: rails.lastOrNull()
+                            if (next == null) leaveToNavigation()
+                            else if (next.items.isNotEmpty()) focusCard(next, next.focusIndex)
+                            else {
+                                focusRail = next
+                                next.focusWhenReady = true
+                                next.status.requestFocus()
+                            }
+                        }
+                        body.post { loadNearby() }
+                        return@post
+                    }
                     if (result.successfulPages == 0 && result.error != null) {
                         rail.error = failureStatus(result.error)
                         rail.failedReset = reset
@@ -552,6 +574,8 @@ class BrowsePage(
             attempts++
             successfulPages++
             exhausted = response.exhausted || response.videos.isEmpty()
+            // Mixed feeds can contain fewer video cards. Show the first response immediately.
+            if (rail.definition.source == BrowseSource.ALL_SITE_RECOMMEND && batch.isNotEmpty()) break
         }
         if (successfulPages == 0 && failure == null && alreadyBuffered == 0) exhausted = true
         return RailLoadResult(batch, page, exhausted, successfulPages, failure)

@@ -437,17 +437,63 @@ class BangumiActivity : AppCompatActivity() {
         }
         body.addView(Ui.text(this, "番剧推荐", 18f, Ui.text).apply { setPadding(Ui.dp(context, 8), 0, 0, 0) },
             LinearLayout.LayoutParams(-1, Ui.dp(this, 32)))
-        continueWatchingRail = addLoadingRail(body, "继续观看", initiallyHidden = true).apply {
-            section.tag = "pgc-home-continue"
-        }
-        refreshContinueWatchingRail()
         val airing = addLoadingRail(body, "最近放送", headerContent = ::addRecommendationCategoryFilters).apply {
             section.tag = "pgc-home-airing"
         }
         recommendationFeedRail = airing
+        val ranking = addLoadingRail(body, "番剧排行榜 · 日漫 / 国创")
+        continueWatchingRail = addLoadingRail(body, "继续观看", initiallyHidden = true).apply {
+            section.tag = "pgc-home-continue"
+        }
+        refreshContinueWatchingRail()
+        val selected = category
+        val picks = addLoadingRail(body, "索引精选 · ${selected.label}")
         scroll.addView(body); content.addView(scroll)
         val token = pageGeneration
         loadHomeTimelineRail(token, airing)
+        loadSeasonRail(token, ranking, "ranking", listOf(PgcCategory.JAPANESE_ANIME, PgcCategory.GUOCHUANG)) {
+            api.getPgcRanking(it)
+        }
+        loadSeasonRail(token, picks, "index", listOf(selected)) { api.getPgcIndex(it).items }
+    }
+
+    private fun loadSeasonRail(
+        token: Int, rail: HomeRail, source: String, categories: List<PgcCategory>,
+        fetch: (PgcCategory) -> List<PgcSeason>,
+    ) {
+        val rows = mutableMapOf<PgcCategory, List<PgcSeason>>()
+        var pending = categories.size
+        var failed = false
+        fun render() {
+            rail.items = PgcHomeFeedPolicy.interleave(categories.mapNotNull(rows::get))
+            rail.visibleCount = minOf(rail.items.size, maxOf(RAIL_BATCH_SIZE, rail.visibleCount))
+            rail.adapter.submitList(rail.items.take(rail.visibleCount)) { restoreCurrentPageFocus() }
+            rail.status.visibility = if (rail.items.isEmpty()) View.VISIBLE else View.GONE
+            rail.status.text = when {
+                pending > 0 -> "正在加载…"
+                failed -> "加载失败，请重新进入推荐页"
+                else -> "暂无内容"
+            }
+        }
+        categories.forEach { type ->
+            val key = "home:$source:${type.seasonType}"
+            PgcHomeFeedCache.get(key)?.let { rows[type] = it.map { item -> item.season } }
+            val scheduled = PgcHomeFeedCache.refreshIfStale(
+                key, AppExecutors.browse,
+                loader = { fetch(type).map { PgcHomeFeedItem(it, 0L, "") } },
+                onComplete = { result ->
+                    runOnUiThread {
+                        if (!isCurrent(token) || currentPage != "recommend") return@runOnUiThread
+                        pending--
+                        result.onSuccess { items -> rows[type] = items.map { it.season } }
+                            .onFailure { failed = true }
+                        render()
+                    }
+                },
+            )
+            if (!scheduled) pending--
+        }
+        render()
     }
 
     private class HomeRail(
@@ -493,6 +539,14 @@ class BangumiActivity : AppCompatActivity() {
         section.addView(rv, LinearLayout.LayoutParams(-1, -2))
         body.addView(section)
         val rail = HomeRail(section, status, rv, adapter)
+        val started = android.os.SystemClock.elapsedRealtime()
+        section.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                if (rv.childCount == 0 && !(initiallyHidden && status.isShown)) return
+                section.removeOnLayoutChangeListener(this)
+                android.util.Log.d("PgcRail", "$title ${android.os.SystemClock.elapsedRealtime() - started}ms")
+            }
+        })
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 val manager = recyclerView.layoutManager as? LinearLayoutManager ?: return
@@ -609,14 +663,19 @@ class BangumiActivity : AppCompatActivity() {
 
     private fun refreshContinueWatchingRail() {
         val rail = continueWatchingRail ?: return
+        if (!api.hasSession()) {
+            rail.section.visibility = View.GONE
+            return
+        }
         val progress = PgcHomeFeedPolicy.continueWatching(repository.recentPgc())
         val seasons = progress.map { it.playable.toSeasonCard() }
         rail.items = seasons
         rail.visibleCount = minOf(RAIL_BATCH_SIZE, seasons.size)
         rail.adapter.setProgress(progress)
         rail.adapter.submitList(seasons.take(rail.visibleCount)) { restoreCurrentPageFocus() }
-        rail.section.visibility = if (seasons.isEmpty()) View.GONE else View.VISIBLE
-        rail.status.visibility = View.GONE
+        rail.section.visibility = View.VISIBLE
+        rail.status.text = "暂无可继续观看的番剧"
+        rail.status.visibility = if (seasons.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun timelineCacheKey(category: PgcCategory) = "timeline:${category.seasonType}:7:7"

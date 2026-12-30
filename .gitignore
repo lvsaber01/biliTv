@@ -24,3 +24,6 @@ release-password.txt
 *.aab
 branding/*.zip
 .DS_Store
+
+# Restored signing material (zip, password, unpacked)
+signing/

@@ -31,6 +31,24 @@ class SearchFocusPolicyTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun resultsOverrideSuggestionsUntilBack() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val input = EditText(activity)
+        val submit = Button(activity)
+        val history = Button(activity)
+        val grid = RecyclerView(activity)
+        fun connect() = SearchFocusPolicy.connect(input, submit, emptyList(), listOf(history), grid)
+        connect()
+        assertEquals(grid.id, input.nextFocusDownId)
+        grid.visibility = View.GONE
+        connect()
+        assertEquals(history.id, input.nextFocusDownId)
+        assertEquals(input.id, history.nextFocusUpId)
+        assertEquals(history.id, history.nextFocusDownId)
+        controller.pause().stop().destroy()
+    }
+
     @Test fun onlyFirstRowReturnsToInput() {
         for (columns in 2..5) {
             assertEquals(42, SearchFocusPolicy.upTarget(columns - 1, columns, 42))
@@ -45,10 +63,8 @@ class SearchFocusPolicyTest {
         val input = EditText(activity)
         val submit = Button(activity)
         val hot = listOf(Button(activity), Button(activity), Button(activity)).onEach { it.tag = "hot" }
-        val history = listOf(Button(activity), Button(activity), Button(activity)).onEachIndexed { index, button ->
-            button.tag = if (index == 2) "video-search-history-clear" else "history"
-        }
-        val results = RecyclerView(activity)
+        val history = listOf(Button(activity), Button(activity))
+        val results = RecyclerView(activity).apply { visibility = View.GONE }
         listOf<View>(tab, input, submit, *hot.toTypedArray(), *history.toTypedArray(), results).forEach(root::addView)
         activity.setContentView(root)
         SearchFocusPolicy.connect(input, submit, hot, history, results, tab)

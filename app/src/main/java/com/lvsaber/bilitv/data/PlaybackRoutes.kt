@@ -89,3 +89,12 @@ data class PlaybackRouteSet(
         }
     }
 }
+
+internal data class RouteTimeouts(val connectMs: Int, val readMs: Int)
+
+internal fun alternateTimeouts(settings: AppSettings, manual: Boolean): RouteTimeouts =
+    if (!manual && settings.autoRouteSwitchEnabled && settings.routePolicy == AppSettings.RoutePolicy.AUTO) {
+        RouteTimeouts(1_200, 2_000)
+    } else {
+        RouteTimeouts(1_500, 2_500)
+    }

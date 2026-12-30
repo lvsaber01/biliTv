@@ -32,6 +32,7 @@ import com.lvsaber.bilitv.data.PlaybackDiagnosticsSnapshot
 import com.lvsaber.bilitv.data.PlaybackDiagnosticsStore
 import com.lvsaber.bilitv.data.PlaybackQuality
 import com.lvsaber.bilitv.data.PlaybackRouteSet
+import com.lvsaber.bilitv.data.alternateTimeouts
 import com.lvsaber.bilitv.data.PlayerInfo
 import com.lvsaber.bilitv.data.RouteAwareDataSource
 import com.lvsaber.bilitv.data.SubtitleTrack
@@ -460,7 +461,7 @@ class PlayerActivity : AppCompatActivity() {
         return false
     }
 
-    private fun startPlayer(source: PlaySource) {
+    private fun startPlayer(source: PlaySource, manual: Boolean = false) {
         val generation = ++playerGeneration
         if (sourceReady) resumePosition = player?.currentPosition ?: resumePosition
         val keepPlaying = pendingPlaybackState ?: player?.playWhenReady ?: resumeOnForeground
@@ -502,6 +503,7 @@ class PlayerActivity : AppCompatActivity() {
                     "Accept" to "*/*",
                 ),
             )
+        val timeouts = alternateTimeouts(settings, manual)
         val dataSourceFactory = RouteAwareDataSource.Factory(
             httpFactory(3_000, 5_000),
             routeState,
@@ -519,7 +521,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
             },
             promoteRoute = settings.routePolicy == AppSettings.RoutePolicy.AUTO,
-            alternateAvailableFactory = httpFactory(1_500, 2_500),
+            alternateAvailableFactory = httpFactory(timeouts.connectMs, timeouts.readMs),
         )
         player?.release()
         sourceReady = false
@@ -843,7 +845,7 @@ class PlayerActivity : AppCompatActivity() {
                     sourceRefreshAttempted = false
                     currentSource = current.copy(routeSet = current.routeSet.select(selected.id))
                     PlaybackDiagnosticsStore.setRouteSet(currentSource!!.routeSet)
-                    startPlayer(currentSource!!)
+                    startPlayer(currentSource!!, manual = true)
                 }
                 dialog.dismiss()
             }

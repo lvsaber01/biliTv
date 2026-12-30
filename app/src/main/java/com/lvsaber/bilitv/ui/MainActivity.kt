@@ -533,7 +533,9 @@ class MainActivity : AppCompatActivity() {
             topMargin = Ui.dp(this@MainActivity, 8)
             bottomMargin = Ui.dp(this@MainActivity, 2)
         })
-        page.addView(results, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = Ui.dp(this@MainActivity, 16)
+        })
         content.removeAllViews(); content.addView(page)
         renderHistory()
         renderHotWords(emptyList(), loading = true)

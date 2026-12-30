@@ -26,7 +26,9 @@ class SearchFocusPolicyTest {
             grid.measure(exact(width), exact(600))
             assertEquals(columns, grid.columns)
             assertEquals(width, grid.measuredWidth)
-            assertEquals(0, grid.measuredHeight % (grid.cardHeight + 4))
+            assertEquals(8, grid.columnGap)
+            assertEquals(12, grid.rowGap)
+            assertEquals(0, grid.measuredHeight % (grid.cardHeight + grid.rowGap))
         }
         controller.pause().stop().destroy()
     }

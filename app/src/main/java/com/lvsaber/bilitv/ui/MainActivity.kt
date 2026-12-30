@@ -573,9 +573,10 @@ class MainActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): Holder = Holder(VideoCard(parent.context, grid = true).apply {
             id = View.generateViewId()
-            layoutParams = RecyclerView.LayoutParams(-1, (parent as SearchGrid).cardHeight).apply {
-                marginEnd = Ui.dp(context, 8)
-                bottomMargin = Ui.dp(context, 4)
+            val results = parent as SearchGrid
+            layoutParams = RecyclerView.LayoutParams(-1, results.cardHeight).apply {
+                marginEnd = results.columnGap
+                bottomMargin = results.rowGap
             }
         })
         override fun onBindViewHolder(holder: Holder, position: Int) {

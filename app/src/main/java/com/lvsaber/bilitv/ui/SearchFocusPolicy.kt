@@ -21,9 +21,8 @@ internal object SearchFocusPolicy {
         (hotWords + history).forEach(::ensureId)
         topSearchTab?.let(::ensureId)
 
-        val firstSuggestion = hotWords.firstOrNull() ?: history.firstOrNull()
-        val lastHistoryTerm = history.lastOrNull { it.tag?.toString() != "video-search-history-clear" }
-        val downFallback = firstSuggestion?.id ?: submit.id
+        val downFallback = if (results.visibility == View.VISIBLE) results.id
+            else hotWords.firstOrNull()?.id ?: history.firstOrNull()?.id ?: input.id
         input.nextFocusDownId = downFallback
         submit.nextFocusDownId = downFallback
         topSearchTab?.let { tab ->
@@ -35,18 +34,14 @@ internal object SearchFocusPolicy {
         hotWords.forEachIndexed { index, view ->
             linkHorizontalRow(hotWords, index)
             view.nextFocusUpId = input.id
-            view.nextFocusDownId = history.getOrNull(index)?.takeUnless {
-                it.tag?.toString() == "video-search-history-clear"
-            }?.id
-                ?: lastHistoryTerm?.id
-                ?: results.id
+            view.nextFocusDownId = history.getOrNull(index)?.id ?: history.lastOrNull()?.id ?: view.id
         }
         history.forEachIndexed { index, view ->
             linkHorizontalRow(history, index)
             view.nextFocusUpId = hotWords.getOrNull(index)?.id
                 ?: hotWords.lastOrNull()?.id
                 ?: input.id
-            view.nextFocusDownId = results.id
+            view.nextFocusDownId = view.id
         }
         results.nextFocusUpId = input.id
     }

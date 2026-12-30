@@ -26,8 +26,28 @@ class SearchFocusPolicyTest {
             grid.measure(exact(width), exact(600))
             assertEquals(columns, grid.columns)
             assertEquals(width, grid.measuredWidth)
-            assertEquals(0, grid.measuredHeight % (grid.cardHeight + 4))
+            assertEquals(8, grid.columnGap)
+            assertEquals(12, grid.rowGap)
+            assertEquals(0, grid.measuredHeight % (grid.cardHeight + grid.rowGap))
         }
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun resultsOverrideSuggestionsUntilBack() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val input = EditText(activity)
+        val submit = Button(activity)
+        val history = Button(activity)
+        val grid = RecyclerView(activity)
+        fun connect() = SearchFocusPolicy.connect(input, submit, emptyList(), listOf(history), grid)
+        connect()
+        assertEquals(grid.id, input.nextFocusDownId)
+        grid.visibility = View.GONE
+        connect()
+        assertEquals(history.id, input.nextFocusDownId)
+        assertEquals(input.id, history.nextFocusUpId)
+        assertEquals(history.id, history.nextFocusDownId)
         controller.pause().stop().destroy()
     }
 
@@ -45,10 +65,8 @@ class SearchFocusPolicyTest {
         val input = EditText(activity)
         val submit = Button(activity)
         val hot = listOf(Button(activity), Button(activity), Button(activity)).onEach { it.tag = "hot" }
-        val history = listOf(Button(activity), Button(activity), Button(activity)).onEachIndexed { index, button ->
-            button.tag = if (index == 2) "video-search-history-clear" else "history"
-        }
-        val results = RecyclerView(activity)
+        val history = listOf(Button(activity), Button(activity))
+        val results = RecyclerView(activity).apply { visibility = View.GONE }
         listOf<View>(tab, input, submit, *hot.toTypedArray(), *history.toTypedArray(), results).forEach(root::addView)
         activity.setContentView(root)
         SearchFocusPolicy.connect(input, submit, hot, history, results, tab)

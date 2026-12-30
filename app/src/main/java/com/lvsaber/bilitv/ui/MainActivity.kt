@@ -377,7 +377,7 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
-        val rowLimit = Ui.dp(this, 640) + size + actionWidth * 2 + gap * 3
+        val rowLimit = Ui.dp(this, 320) + size + actionWidth * 2 + gap * 3
         page.addView(row, LinearLayout.LayoutParams(-1, size))
         page.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val width = minOf(rowLimit, right - left)
